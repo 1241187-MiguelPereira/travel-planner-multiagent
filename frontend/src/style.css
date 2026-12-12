@@ -1,0 +1,20 @@
+:root {
+  color: #172635;
+  background-color: #f5f8fa;
+  font-family: system-ui, sans-serif;
+}
+
+main {
+  max-width: 40rem;
+  margin: 4rem auto;
+  padding: 0 1.5rem;
+}
+
+h1 {
+  margin-bottom: 0.5rem;
+}
+
+p {
+  margin-top: 0;
+  color: #41576a;
+}
