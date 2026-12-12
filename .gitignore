@@ -1,0 +1,45 @@
+# Secrets and local runtime state
+.env
+.env.*
+!.env.example
+.local/
+*.key
+*.pem
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.duckdb
+*.parquet
+*.log
+data/raw/
+data/processed/
+data/catalog/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Frontend and test artifacts
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+
+# Local tooling
+.DS_Store
+.idea/
+.vscode/
+
+# Private evidence and local review archives
+private/
+*.zip
