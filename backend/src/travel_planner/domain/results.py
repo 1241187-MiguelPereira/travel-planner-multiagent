@@ -1,7 +1,7 @@
 """Component results and validation of selected candidate references."""
 
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import UTC, date, datetime, time
 from decimal import Context
 from typing import Annotated, Literal, Self
 from zoneinfo import ZoneInfo
@@ -21,7 +21,7 @@ from .common import (
 )
 from .evidence import Candidate, SourceEvidence
 from .flights import FlightCandidate, FlightCompleteness
-from .money import Money, QuoteBasis
+from .money import Money, QuoteBasis, QuoteKind
 from .sightseeing import AttractionCandidate, ItineraryVisit, VisitTimingStatus
 from .trip import TripContext
 
@@ -144,20 +144,29 @@ class AccommodationResult(ComponentResultFields[AccommodationCandidate]):
             return self
 
         codes = {warning.code for warning in self.warnings + stay.warnings}
+        quote = candidate.price
+        date_warning = None
         if candidate.check_in is not None and (
             candidate.check_in,
             candidate.check_out,
         ) != (stay.check_in, stay.check_out):
-            if "STAY_DATES_SHIFTED" not in codes:
+            date_warning = "STAY_DATES_SHIFTED"
+        elif (
+            quote.kind != QuoteKind.UNKNOWN
+            and quote.coverage.check_in is not None
+            and not selection.rate_valid_for_effective_dates
+        ):
+            date_warning = "PRICE_DATES_MISMATCH"
+        if date_warning is not None:
+            if date_warning not in codes:
                 raise ValueError(
-                    "changed original stay dates require STAY_DATES_SHIFTED"
+                    f"incompatible accommodation dates require {date_warning}"
                 )
             if self.status == ComponentStatus.SUCCESS:
                 raise ValueError(
-                    "successful accommodation cannot use shifted query dates"
+                    "successful accommodation requires compatible query and quote dates"
                 )
 
-        quote = candidate.price
         covered = selection.rate_valid_for_effective_dates and quote.covers_stay(
             stay.check_in,
             stay.check_out,
@@ -203,12 +212,31 @@ class AccommodationResult(ComponentResultFields[AccommodationCandidate]):
         return self
 
 
+def _visit_instant(local_date: date, clock_time: time, zone: ZoneInfo) -> datetime:
+    wall_time = datetime.combine(local_date, clock_time)
+    instants = {
+        wall_time.replace(tzinfo=zone, fold=fold).astimezone(UTC) for fold in (0, 1)
+    }
+    valid = {
+        instant
+        for instant in instants
+        if instant.astimezone(zone).replace(tzinfo=None) == wall_time
+    }
+    if not valid:
+        raise ValueError("visit time is nonexistent in the destination timezone")
+    if len(valid) != 1:
+        raise ValueError("visit time is ambiguous in the destination timezone")
+    return valid.pop()
+
+
 class SightseeingResult(ComponentResultFields[AttractionCandidate]):
     component: Literal[Component.SIGHTSEEING] = Component.SIGHTSEEING
     visits: Annotated[tuple[ItineraryVisit, ...], Field(max_length=32)] = ()
 
     @model_validator(mode="after")
     def check_visits(self) -> Self:
+        if self.status == ComponentStatus.SUCCESS and not self.visits:
+            raise ValueError("successful sightseeing requires an itinerary visit")
         candidates = {
             candidate.candidate_id: candidate for candidate in self.candidates
         }
@@ -266,22 +294,40 @@ class SightseeingResult(ComponentResultFields[AttractionCandidate]):
         for visit in self.visits:
             if not request.start_date <= visit.local_date <= request.end_date:
                 raise ValueError("visit date is outside the trip")
+            for boundary, boundary_date, code in (
+                (first, request.start_date, "ARRIVAL_TIME_UNKNOWN"),
+                (last, request.end_date, "DEPARTURE_TIME_UNKNOWN"),
+            ):
+                if (
+                    boundary is None
+                    and visit.local_date == boundary_date
+                    and (
+                        visit.timing_status != VisitTimingStatus.FLEXIBLE_UNVERIFIED
+                        or code not in visit.assumption_codes + visit.warning_codes
+                    )
+                ):
+                    raise ValueError(
+                        f"unknown trip boundary requires flexible timing and {code}"
+                    )
+
+            start = (
+                _visit_instant(visit.local_date, visit.suggested_start, zone)
+                if visit.suggested_start is not None
+                else None
+            )
+            end = (
+                _visit_instant(visit.local_date, visit.suggested_end, zone)
+                if visit.suggested_end is not None
+                else None
+            )
             if first is not None and (
                 visit.local_date < first.date()
-                or (
-                    visit.local_date == first.date()
-                    and visit.suggested_start is not None
-                    and visit.suggested_start < first.time()
-                )
+                or (start is not None and start < first.astimezone(UTC))
             ):
                 raise ValueError("visit is before destination arrival")
             if last is not None and (
                 visit.local_date > last.date()
-                or (
-                    visit.local_date == last.date()
-                    and visit.suggested_end is not None
-                    and visit.suggested_end > last.time()
-                )
+                or (end is not None and end > last.astimezone(UTC))
             ):
                 raise ValueError("visit is after destination departure")
 

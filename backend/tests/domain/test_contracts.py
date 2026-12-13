@@ -319,6 +319,7 @@ def test_flight_date_and_unknown_schedule(
         ("stay_total", "unknown", 3, 2, None),
         ("room_night", "room", 3, 2, "1920.00"),
         ("room_night", "room", 3, 1, None),
+        ("room_night", "room", None, 2, None),
     ],
 )
 def test_stay_coverage(
@@ -529,16 +530,19 @@ def test_fixture_evidence_and_permissions(
             update_record(evidence[1], source_url=url)
 
 
-def test_static_price_alone_cannot_confirm_availability(
+def test_static_hotel_evidence_supports_identity_but_not_a_dated_rate(
     hotel: AccommodationCandidate, evidence: tuple[SourceEvidence, ...]
 ) -> None:
     static = update_record(evidence[2], kind="STATIC")
-    hotel.validate_evidence((static,), mode=Mode.LIVE)
+    with pytest.raises(ValueError, match=r"price\.amount"):
+        hotel.validate_evidence((static,), mode=Mode.LIVE)
+    property_only = catalog_hotel(hotel)
+    property_only.validate_evidence((static,), mode=Mode.LIVE)
     candidate = update_record(
-        hotel,
+        property_only,
         availability="confirmed",
-        field_evidence=dict(hotel.field_evidence)
-        | {"availability": hotel.evidence_ids},
+        field_evidence=dict(property_only.field_evidence)
+        | {"availability": property_only.evidence_ids},
     )
     with pytest.raises(ValueError, match="availability"):
         candidate.validate_evidence((static,), mode=Mode.LIVE)
@@ -580,3 +584,386 @@ def test_estimated_range_has_compatible_method_evidence(
     observed = update_record(estimate, kind="LIVE")
     with pytest.raises(ValueError, match="price.range"):
         candidate.validate_evidence((static, observed), mode=Mode.LIVE)
+
+
+def catalog_hotel(hotel: AccommodationCandidate) -> AccommodationCandidate:
+    return update_record(
+        hotel,
+        check_in=None,
+        check_out=None,
+        price={"kind": "unknown", "basis": "unknown", "coverage": {"scope": "unknown"}},
+        field_evidence={
+            path: ids
+            for path, ids in hotel.field_evidence.items()
+            if not path.startswith("price.")
+        },
+    )
+
+
+@pytest.mark.parametrize("kind", ["LIVE", "CACHED"])
+def test_hotel_rate_uses_dynamic_evidence_separate_from_catalog(
+    hotel: AccommodationCandidate, evidence: tuple[SourceEvidence, ...], kind: str
+) -> None:
+    catalog = update_record(evidence[2], kind="STATIC")
+    rate = update_record(evidence[2], kind=kind, evidence_id="fixture_rate")
+    priced = update_record(
+        hotel,
+        evidence_ids=(catalog.evidence_id, rate.evidence_id),
+        price=hotel.price.model_dump(mode="json")
+        | {"evidence_ids": [rate.evidence_id]},
+        field_evidence={
+            path: (rate.evidence_id,) if path.startswith("price.") else ids
+            for path, ids in hotel.field_evidence.items()
+        },
+    )
+    priced.validate_evidence((catalog, rate), mode=Mode.LIVE)
+    assert priced.availability.value == "unknown"
+    with pytest.raises(ValidationError, match="field_evidence"):
+        update_record(priced, availability="confirmed")
+
+
+@pytest.mark.parametrize("kind", ["LIVE", "CACHED"])
+def test_actual_flight_schedule_and_price_require_dynamic_evidence(
+    flight: FlightCandidate, evidence: tuple[SourceEvidence, ...], kind: str
+) -> None:
+    schedule = update_record(evidence[1], kind=kind)
+    fare = update_record(evidence[1], kind=kind, evidence_id="fixture_fare")
+    priced = update_record(
+        flight,
+        evidence_ids=(schedule.evidence_id, fare.evidence_id),
+        price=flight.price.model_dump(mode="json")
+        | {"evidence_ids": [fare.evidence_id]},
+        field_evidence={
+            path: (fare.evidence_id,) if path.startswith("price.") else ids
+            for path, ids in flight.field_evidence.items()
+        },
+    )
+    priced.validate_evidence((schedule, fare), mode=Mode.LIVE)
+    with pytest.raises(ValueError, match=r"outbound_segments\.0\.departure"):
+        priced.validate_evidence(
+            (update_record(schedule, kind="STATIC"), fare), mode=Mode.LIVE
+        )
+    with pytest.raises(ValueError, match=r"price\.amount"):
+        priced.validate_evidence(
+            (schedule, update_record(fare, kind="STATIC")), mode=Mode.LIVE
+        )
+
+
+def test_static_indicative_route_can_only_be_a_partial_flight_result(
+    flight: FlightCandidate, evidence: tuple[SourceEvidence, ...]
+) -> None:
+    warning = Warning(
+        code="SOURCE_UNAVAILABLE",
+        message="Fixture contains historical route data only.",
+    )
+    route = update_record(
+        flight,
+        completeness="indicative",
+        outbound_segments=[],
+        return_segments=[],
+        price={"kind": "unknown", "basis": "unknown", "coverage": {"scope": "unknown"}},
+        field_evidence={
+            key: flight.evidence_ids
+            for key in ("origin_airport_code", "destination_airport_code")
+        },
+        warnings=[warning.model_dump(mode="json")],
+    )
+    static = update_record(evidence[1], kind="STATIC")
+    result = FlightResult(
+        status=ComponentStatus.PARTIAL,
+        candidates=(route,),
+        selected_ids=(route.candidate_id,),
+        warnings=(warning,),
+    )
+    result.validate_evidence((static,), mode=Mode.LIVE)
+    assert not route.outbound_segments and route.price.amount is None
+    with pytest.raises(ValidationError, match="matching round trip"):
+        FlightResult(
+            status=ComponentStatus.SUCCESS,
+            candidates=(route,),
+            selected_ids=(route.candidate_id,),
+            warnings=(warning,),
+        )
+
+
+def test_static_attraction_keeps_grounded_catalog_facts(
+    attraction: AttractionCandidate, evidence: tuple[SourceEvidence, ...]
+) -> None:
+    attraction.validate_evidence(
+        (update_record(evidence[3], kind="STATIC"),), mode=Mode.LIVE
+    )
+    assert attraction.availability.value == "unknown"
+
+
+def four_night_result(
+    hotel: AccommodationCandidate,
+    status: ComponentStatus,
+    *,
+    warnings: tuple[Warning, ...] = (),
+    cost: DerivedCost | None = None,
+) -> AccommodationResult:
+    stay = EffectiveStay(
+        check_in=date(2027, 2, 12),
+        check_out=date(2027, 2, 16),
+        nights=4,
+        timing_status=StayTimingStatus.CHECKED,
+    )
+    return AccommodationResult(
+        candidates=(hotel,),
+        selected_ids=(hotel.candidate_id,),
+        status=status,
+        warnings=warnings,
+        stay_selection=StaySelection(
+            candidate_id=hotel.candidate_id,
+            effective_stay=stay,
+            rate_valid_for_effective_dates=hotel.rate_matches_dates(stay),
+            derived_cost=cost,
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("changed_dates", "code"),
+    [("query", "STAY_DATES_SHIFTED"), ("quote", "PRICE_DATES_MISMATCH")],
+)
+def test_incompatible_dated_rate_requires_partial_with_specific_warning(
+    hotel: AccommodationCandidate, changed_dates: str, code: str
+) -> None:
+    if changed_dates == "query":
+        hotel = update_record(hotel, check_in="2027-02-13")
+    else:
+        quote = hotel.price.model_dump(mode="json")
+        quote["coverage"]["check_in"] = "2027-02-13"
+        hotel = update_record(hotel, price=quote)
+    warning = Warning(code=code, message="Fixture rate covers a different stay.")
+    with pytest.raises(ValidationError, match=code):
+        four_night_result(hotel, ComponentStatus.SUCCESS)
+    with pytest.raises(ValidationError, match="successful accommodation"):
+        four_night_result(hotel, ComponentStatus.SUCCESS, warnings=(warning,))
+    with pytest.raises(ValidationError, match=code):
+        four_night_result(
+            hotel,
+            ComponentStatus.PARTIAL,
+            warnings=(
+                Warning(code="PRICE_UNKNOWN", message="Fixture rate is unusable."),
+            ),
+        )
+    result = four_night_result(hotel, ComponentStatus.PARTIAL, warnings=(warning,))
+    assert result.candidates == (hotel,)
+    assert result.stay_selection is not None
+    assert not result.stay_selection.rate_valid_for_effective_dates
+    assert result.stay_selection.derived_cost is None
+    assert hotel.price.amount is not None
+    with pytest.raises(ValidationError, match="mismatched rate"):
+        four_night_result(
+            hotel,
+            ComponentStatus.PARTIAL,
+            warnings=(warning,),
+            cost=DerivedCost(
+                amount=hotel.price.amount, derivation="Fixture stay total."
+            ),
+        )
+
+
+def test_dated_rate_with_exact_coverage_can_contribute_once(
+    hotel: AccommodationCandidate,
+) -> None:
+    assert hotel.price.amount is not None
+    cost = DerivedCost(amount=hotel.price.amount, derivation="Fixture stay total.")
+    result = four_night_result(hotel, ComponentStatus.SUCCESS, cost=cost)
+    assert result.stay_selection is not None
+    assert result.stay_selection.rate_valid_for_effective_dates
+    assert result.stay_selection.derived_cost == cost
+
+
+def test_unknown_dynamic_rate_keeps_a_selectable_catalog_property(
+    hotel: AccommodationCandidate,
+) -> None:
+    property_only = catalog_hotel(hotel)
+    result = four_night_result(
+        property_only,
+        ComponentStatus.PARTIAL,
+        warnings=(
+            Warning(
+                code="PRICE_UNKNOWN", message="Fixture property has no dated rate."
+            ),
+        ),
+    )
+    assert result.selected_ids == (hotel.candidate_id,)
+    assert result.candidates[0].price.amount is None
+    assert (
+        result.stay_selection is not None and result.stay_selection.derived_cost is None
+    )
+
+
+def test_sightseeing_discovery_without_visits_is_partial(
+    attraction: AttractionCandidate,
+) -> None:
+    with pytest.raises(ValidationError, match="requires an itinerary visit"):
+        SightseeingResult(
+            status=ComponentStatus.SUCCESS,
+            candidates=(attraction,),
+            selected_ids=(attraction.candidate_id,),
+        )
+    result = SightseeingResult(
+        status=ComponentStatus.PARTIAL,
+        candidates=(attraction,),
+        selected_ids=(attraction.candidate_id,),
+        warnings=(
+            Warning(
+                code="UNVERIFIED_HOURS",
+                message="Fixture discovery yielded no safe visit.",
+            ),
+        ),
+    )
+    assert result.visits == () and result.selected_ids == (attraction.candidate_id,)
+
+
+def attraction_hours_on(
+    attraction: AttractionCandidate, local_date: date
+) -> AttractionCandidate:
+    return update_record(
+        attraction,
+        opening_intervals=[
+            {
+                "local_date": local_date.isoformat(),
+                "opens_at": "01:00",
+                "closes_at": "17:00",
+            }
+        ],
+    )
+
+
+def sightseeing_visit(
+    attraction: AttractionCandidate,
+    local_date: date,
+    start: time | None,
+    end: time | None,
+    *,
+    timing: VisitTimingStatus = VisitTimingStatus.CHECKED_KNOWN_HOURS,
+    codes: tuple[str, ...] = (),
+) -> SightseeingResult:
+    return SightseeingResult(
+        status=ComponentStatus.SUCCESS,
+        candidates=(attraction,),
+        selected_ids=(attraction.candidate_id,),
+        visits=(
+            ItineraryVisit(
+                candidate_id=attraction.candidate_id,
+                local_date=local_date,
+                suggested_start=start,
+                suggested_end=end,
+                timing_status=timing,
+                warning_codes=codes,
+            ),
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("local_date", "code"),
+    [
+        (date(2027, 2, 12), "ARRIVAL_TIME_UNKNOWN"),
+        (date(2027, 2, 16), "DEPARTURE_TIME_UNKNOWN"),
+    ],
+)
+def test_unknown_trip_boundary_requires_flexible_timing_and_matching_code(
+    trip: TripContext, attraction: AttractionCandidate, local_date: date, code: str
+) -> None:
+    attraction = attraction_hours_on(attraction, local_date)
+    checked = sightseeing_visit(attraction, local_date, time(10), time(11))
+    with pytest.raises(ValueError, match=code):
+        checked.validate_window(trip)
+    unverified = sightseeing_visit(
+        attraction,
+        local_date,
+        None,
+        None,
+        timing=VisitTimingStatus.FLEXIBLE_UNVERIFIED,
+        codes=("UNVERIFIED_HOURS",),
+    )
+    with pytest.raises(ValueError, match=code):
+        unverified.validate_window(trip)
+    for start, end in ((None, None), (time(10), time(11))):
+        sightseeing_visit(
+            attraction,
+            local_date,
+            start,
+            end,
+            timing=VisitTimingStatus.FLEXIBLE_UNVERIFIED,
+            codes=(code,),
+        ).validate_window(trip)
+    if local_date == trip.request.start_date:
+        checked.validate_window(trip, arrival=datetime(2027, 2, 12, 8, tzinfo=UTC))
+    else:
+        checked.validate_window(trip, departure=datetime(2027, 2, 16, 11, tzinfo=UTC))
+
+
+@pytest.mark.parametrize(
+    ("local_date", "error"),
+    [(date(2027, 3, 28), "nonexistent"), (date(2027, 10, 31), "ambiguous")],
+)
+@pytest.mark.parametrize(
+    ("start", "end"), [(time(2, 30), time(4)), (time(1, 30), time(2, 30))]
+)
+def test_visit_rejects_nonexistent_and_ambiguous_wall_times(
+    trip: TripContext,
+    attraction: AttractionCandidate,
+    local_date: date,
+    error: str,
+    start: time,
+    end: time,
+) -> None:
+    day_before = (local_date - timedelta(days=1)).isoformat()
+    day_after = (local_date + timedelta(days=1)).isoformat()
+    request = update_record(trip.request, start_date=day_before, end_date=day_after)
+    trip = update_record(
+        trip,
+        request=request.model_dump(mode="json"),
+        outbound_departure_date=day_before,
+        return_departure_date=day_after,
+    )
+    attraction = attraction_hours_on(attraction, local_date)
+    with pytest.raises(ValueError, match=error):
+        sightseeing_visit(attraction, local_date, start, end).validate_window(trip)
+    sightseeing_visit(attraction, local_date, time(3, 30), time(4, 30)).validate_window(
+        trip
+    )
+    sightseeing_visit(
+        attraction,
+        local_date,
+        None,
+        None,
+        timing=VisitTimingStatus.FLEXIBLE_UNVERIFIED,
+        codes=("UNVERIFIED_HOURS",),
+    ).validate_window(trip)
+
+
+@pytest.mark.parametrize("hours", ["absent", "empty", "another_date"])
+def test_missing_dated_hours_neither_verify_a_visit_nor_assert_closure(
+    trip: TripContext, attraction: AttractionCandidate, hours: str
+) -> None:
+    if hours != "another_date":
+        paths = {
+            path: ids
+            for path, ids in attraction.field_evidence.items()
+            if not path.startswith("opening_intervals.")
+        }
+        if hours == "empty":
+            paths["opening_intervals"] = attraction.evidence_ids
+        attraction = update_record(
+            attraction,
+            opening_intervals=[] if hours == "empty" else None,
+            field_evidence=paths,
+        )
+    local_date = date(2027, 2, 14)
+    with pytest.raises(ValidationError, match="applicable known opening hours"):
+        sightseeing_visit(attraction, local_date, time(10), time(11))
+    sightseeing_visit(
+        attraction,
+        local_date,
+        None,
+        None,
+        timing=VisitTimingStatus.FLEXIBLE_UNVERIFIED,
+        codes=("UNVERIFIED_HOURS",),
+    ).validate_window(trip)

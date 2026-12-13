@@ -39,6 +39,11 @@ class EvidenceKind(StrEnum):
     UNKNOWN = "UNKNOWN"
 
 
+_DYNAMIC_EVIDENCE = {EvidenceKind.LIVE, EvidenceKind.CACHED}
+_DESCRIPTIVE_EVIDENCE = _DYNAMIC_EVIDENCE | {EvidenceKind.STATIC}
+_ESTIMATE_EVIDENCE = {EvidenceKind.ESTIMATED}
+
+
 def safe_url_shape(value: str) -> str:
     parsed = urlsplit(value)
     if (
@@ -212,26 +217,31 @@ class Candidate(DomainRecord):
         resolved = resolve_evidence(self.evidence_ids, records, mode=mode)
         for path, ids in self.field_evidence.items():
             kinds = {resolved[evidence_id].kind for evidence_id in ids}
-            if path.startswith("price.range.") or path == "suggested_duration_minutes":
-                allowed = {EvidenceKind.ESTIMATED, EvidenceKind.SYNTHETIC}
-            elif path in {"availability", "verified_occupancy"}:
-                allowed = {
-                    EvidenceKind.LIVE,
-                    EvidenceKind.CACHED,
-                    EvidenceKind.SYNTHETIC,
-                }
-            else:
-                allowed = {
-                    EvidenceKind.LIVE,
-                    EvidenceKind.CACHED,
-                    EvidenceKind.STATIC,
-                    EvidenceKind.SYNTHETIC,
-                }
-                if (
-                    path.startswith("price.")
-                    and self.price is not None
-                    and self.price.kind == QuoteKind.ESTIMATED
-                ):
-                    allowed.add(EvidenceKind.ESTIMATED)
+            allowed = (
+                {EvidenceKind.SYNTHETIC}
+                if mode == Mode.DEMO
+                else self._evidence_kinds(path)
+            )
             if not kinds.issubset(allowed):
                 raise ValueError(f"incompatible evidence kind for {path}")
+
+    def _evidence_kinds(self, path: str) -> set[EvidenceKind]:
+        if path.startswith("price.range.") or path == "suggested_duration_minutes":
+            return _ESTIMATE_EVIDENCE
+        if path in {"availability", "verified_occupancy"}:
+            return _DYNAMIC_EVIDENCE
+        if (
+            self.domain == Component.FLIGHTS
+            and path.startswith(("outbound_segments.", "return_segments."))
+            and path.endswith((".departure", ".arrival", ".carrier", ".flight_number"))
+        ):
+            return _DYNAMIC_EVIDENCE
+        if path.startswith("price.") and self.price is not None:
+            if self.price.kind == QuoteKind.ESTIMATED:
+                return _DESCRIPTIVE_EVIDENCE | _ESTIMATE_EVIDENCE
+            if self.price.kind == QuoteKind.OBSERVED and self.domain in (
+                Component.FLIGHTS,
+                Component.ACCOMMODATION,
+            ):
+                return _DYNAMIC_EVIDENCE
+        return _DESCRIPTIVE_EVIDENCE
