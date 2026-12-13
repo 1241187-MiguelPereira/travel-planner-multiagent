@@ -1,0 +1,38 @@
+[
+  {
+    "evidence_id": "fixture_catalog",
+    "provider": "Synthetic catalog fixture",
+    "source_ref": "demo_trip",
+    "kind": "SYNTHETIC",
+    "retrieved_at": "2027-01-01T10:00:00Z",
+    "expires_at": "2027-01-01T11:00:00Z",
+    "policy_id": "fixture_only",
+    "display_allowed": true,
+    "retain_allowed": true,
+    "revision_reuse_allowed": true
+  },
+  {
+    "evidence_id": "fixture_flight",
+    "provider": "Synthetic flight fixture",
+    "source_ref": "demo_flight",
+    "kind": "SYNTHETIC",
+    "retrieved_at": "2027-01-01T10:00:00Z",
+    "expires_at": "2027-01-01T11:00:00Z"
+  },
+  {
+    "evidence_id": "fixture_hotel",
+    "provider": "Synthetic accommodation fixture",
+    "source_ref": "demo_accommodation",
+    "kind": "SYNTHETIC",
+    "retrieved_at": "2027-01-01T10:00:00Z",
+    "expires_at": "2027-01-01T11:00:00Z"
+  },
+  {
+    "evidence_id": "fixture_attraction",
+    "provider": "Synthetic attraction fixture",
+    "source_ref": "demo_attraction",
+    "kind": "SYNTHETIC",
+    "retrieved_at": "2027-01-01T10:00:00Z",
+    "expires_at": "2027-01-01T11:00:00Z"
+  }
+]

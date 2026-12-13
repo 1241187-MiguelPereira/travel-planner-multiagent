@@ -1,0 +1,39 @@
+{
+  "candidate_id": "fixture_hotel",
+  "domain": "accommodation",
+  "evidence_ids": ["fixture_hotel"],
+  "field_evidence": {
+    "name": ["fixture_hotel"],
+    "city_id": ["fixture_hotel"],
+    "price.amount.amount": ["fixture_hotel"],
+    "price.amount.currency": ["fixture_hotel"],
+    "price.basis": ["fixture_hotel"],
+    "price.coverage.scope": ["fixture_hotel"],
+    "price.coverage.covered_adults": ["fixture_hotel"],
+    "price.coverage.covered_rooms": ["fixture_hotel"],
+    "price.coverage.check_in": ["fixture_hotel"],
+    "price.coverage.check_out": ["fixture_hotel"],
+    "price.tax_status": ["fixture_hotel"]
+  },
+  "price": {
+    "kind": "observed",
+    "amount": {"amount": "240.00", "currency": "EUR"},
+    "basis": "stay_total",
+    "coverage": {
+      "scope": "party",
+      "covered_adults": 3,
+      "covered_rooms": 2,
+      "check_in": "2027-02-12",
+      "check_out": "2027-02-16"
+    },
+    "tax_status": "included",
+    "evidence_ids": ["fixture_hotel"]
+  },
+  "availability": "unknown",
+  "name": "Synthetic Fixture Hotel",
+  "city_id": "fixture_rome",
+  "check_in": "2027-02-12",
+  "check_out": "2027-02-16",
+  "requested_adults": 3,
+  "requested_rooms": 2
+}

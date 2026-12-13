@@ -1,0 +1,34 @@
+{
+  "candidate_id": "fixture_gallery",
+  "domain": "sightseeing",
+  "evidence_ids": ["fixture_attraction"],
+  "field_evidence": {
+    "name": ["fixture_attraction"],
+    "city_id": ["fixture_attraction"],
+    "coordinates.lat": ["fixture_attraction"],
+    "coordinates.lon": ["fixture_attraction"],
+    "categories.0": ["fixture_attraction"],
+    "opening_intervals.0.local_date": ["fixture_attraction"],
+    "opening_intervals.0.opens_at": ["fixture_attraction"],
+    "opening_intervals.0.closes_at": ["fixture_attraction"],
+    "price.amount.amount": ["fixture_attraction"],
+    "price.amount.currency": ["fixture_attraction"],
+    "price.basis": ["fixture_attraction"],
+    "price.coverage.scope": ["fixture_attraction"]
+  },
+  "price": {
+    "kind": "observed",
+    "amount": {"amount": "0.00", "currency": "EUR"},
+    "basis": "admission_person",
+    "coverage": {"scope": "person"},
+    "evidence_ids": ["fixture_attraction"]
+  },
+  "availability": "unknown",
+  "name": "Synthetic Fixture Gallery",
+  "city_id": "fixture_rome",
+  "categories": ["culture"],
+  "coordinates": {"lat": 41.9, "lon": 12.5},
+  "opening_intervals": [
+    {"local_date": "2027-02-13", "opens_at": "09:00:00", "closes_at": "17:00:00"}
+  ]
+}
