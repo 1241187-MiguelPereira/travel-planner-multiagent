@@ -1,0 +1,35 @@
+{
+  "request": {
+    "schema_version": "1.0",
+    "mode": "demo",
+    "destination_city_id": "fixture_rome",
+    "start_date": "2027-02-12",
+    "end_date": "2027-02-16",
+    "components": ["flights", "accommodation", "sightseeing"],
+    "origin_airport_code": "OPO",
+    "destination_airport_code": "FCO",
+    "adults": 3,
+    "rooms": 2,
+    "budget": {"amount": "450.00", "currency": "EUR"},
+    "interests": ["culture"]
+  },
+  "destination_city": {
+    "city_id": "fixture_rome",
+    "name": "Rome (synthetic catalog fixture)",
+    "country_code": "IT",
+    "timezone": "Europe/Rome",
+    "evidence_ids": ["fixture_catalog"]
+  },
+  "origin_airport": {
+    "airport_code": "OPO",
+    "city_id": "fixture_porto",
+    "timezone": "Europe/Lisbon",
+    "evidence_ids": ["fixture_catalog"]
+  },
+  "destination_airport": {
+    "airport_code": "FCO",
+    "city_id": "fixture_rome",
+    "timezone": "Europe/Rome",
+    "evidence_ids": ["fixture_catalog"]
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "candidate_id": "fixture_overnight",
+  "domain": "flights",
+  "evidence_ids": ["fixture_flight"],
+  "field_evidence": {
+    "origin_airport_code": ["fixture_flight"],
+    "destination_airport_code": ["fixture_flight"],
+    "outbound_segments.0.origin_airport_code": ["fixture_flight"],
+    "outbound_segments.0.destination_airport_code": ["fixture_flight"],
+    "outbound_segments.0.departure": ["fixture_flight"],
+    "outbound_segments.0.arrival": ["fixture_flight"],
+    "return_segments.0.origin_airport_code": ["fixture_flight"],
+    "return_segments.0.destination_airport_code": ["fixture_flight"],
+    "return_segments.0.departure": ["fixture_flight"],
+    "return_segments.0.arrival": ["fixture_flight"],
+    "price.amount.amount": ["fixture_flight"],
+    "price.amount.currency": ["fixture_flight"],
+    "price.basis": ["fixture_flight"],
+    "price.coverage.scope": ["fixture_flight"],
+    "price.coverage.covered_adults": ["fixture_flight"]
+  },
+  "price": {
+    "kind": "observed",
+    "amount": {"amount": "135.00", "currency": "EUR"},
+    "basis": "round_trip_party",
+    "coverage": {"scope": "party", "covered_adults": 3},
+    "evidence_ids": ["fixture_flight"]
+  },
+  "availability": "unknown",
+  "origin_airport_code": "OPO",
+  "destination_airport_code": "FCO",
+  "outbound_segments": [
+    {
+      "origin_airport_code": "OPO",
+      "destination_airport_code": "FCO",
+      "departure": "2027-02-12T21:15:00+00:00",
+      "arrival": "2027-02-13T00:45:00+01:00"
+    }
+  ],
+  "return_segments": [
+    {
+      "origin_airport_code": "FCO",
+      "destination_airport_code": "OPO",
+      "departure": "2027-02-16T18:00:00+01:00",
+      "arrival": "2027-02-16T20:00:00+00:00"
+    }
+  ],
+  "completeness": "round_trip"
+}
